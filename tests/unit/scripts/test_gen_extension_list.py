@@ -88,7 +88,7 @@ class GenExtensionListTest(unittest.TestCase):
         self.assertIn("`KHR_materials_diffuse_transmission`: spec §7.2 target, registry status is **Release Candidate**", md)
         self.assertIn("`KHR_meshopt_compression`: spec §7.2 target, but **not listed**", md)
         self.assertNotIn("- `KHR_interactivity`", md)
-        self.assertIn("| `KHR_interactivity` | KHR | Ratified | yes | none |", md)
+        self.assertIn("| `KHR_interactivity` | KHR | Ratified | yes | - | - | - | none |", md)
 
     def test_spec_targets_follow_the_spec_after_plan_f6(self) -> None:
         # Plan F6 Task 9: spec 7.2 lists KHR_materials_retroreflection and KHR_node_visibility (F3-F6 render list);
@@ -115,6 +115,39 @@ class GenExtensionListTest(unittest.TestCase):
     def test_plan_f16_extensions_are_targets(self) -> None:
         for ext in ("KHR_interactivity", "KHR_node_hoverability", "KHR_node_selectability"):
             self.assertEqual(gen.spec_target(ext), "yes")
+
+    def test_columns_of_the_web_backends(self) -> None:
+        # Plan F10 Task 17 (K-C): the states of docs/caps/feature_states.json.
+        def dev(state, detail):
+            return {"caps": "c.json", "rows": {"KHR_lights_punctual": {"state": "ON", "detail": "x"},
+                                               "KHR_interactivity": {"state": state, "detail": detail}}}
+        states = {"webgpu": dev("ON", "x"), "gles32": dev("ON", "x"), "gles32-minimum": dev("FALLBACK", "CPU sort: 4, 7 needed"),
+                  "webgl2": dev("FALLBACK", "no | vertex storage")}
+        self.assertEqual(gen.state_cells(states, "KHR_lights_punctual"), ["ON", "ON", "ON"])
+        self.assertEqual(gen.state_cells(states, "KHR_interactivity"),
+                         ["ON", "ON; with the minimum limits FALLBACK: CPU sort: 4, 7 needed", "FALLBACK: no \\| vertex storage"])
+        self.assertEqual(gen.state_cells(states, "MSFT_lod"), ["-", "-", "-"])
+        lock = {"glTF-registry": {"repo": "r", "commit": "c", "file": "f"}, "glTF-Sample-Assets": {"commit": "s"}}
+        md = gen.render({"KHR_lights_punctual": "Ratified"}, {"KHR_x": {"A"}}, 0, [], lock, states=states)
+        self.assertIn("| WebGPU | GLES 3.2 | WebGL2 | Sample assets that exercise it |", md)
+        self.assertIn("| `KHR_lights_punctual` | KHR | Ratified | yes | ON | ON | ON | none |", md)
+        self.assertIn("| `KHR_x` | - | - | - | `A` | none found |", md)
+        # OFF without a reason is an error, not a cell.
+        with self.assertRaisesRegex(ValueError, "webgpu: KHR_interactivity is OFF without a reason"):
+            gen.state_cells({**states, "webgpu": dev("OFF", " ")}, "KHR_interactivity")
+
+    def test_every_implemented_extension_has_a_state_on_each_device(self) -> None:
+        states = gen.load_states()
+        text = gen.OUT.read_text(encoding="utf-8").splitlines()
+        for ext in gen.SPEC_KHR_TARGETS + gen.SPEC_EXT_TARGETS + gen.SPEC_EXT_OPTIONAL:
+            cells = gen.state_cells(states, ext)
+            if ext == "EXT_texture_avif":  # not implemented, and in no sample asset and no registry
+                self.assertEqual(cells, ["-"] * 3)
+                continue
+            with self.subTest(ext=ext):
+                self.assertFalse([c for c in cells if not c.startswith(("ON", "FALLBACK: "))], cells)
+                # docs/gltf-extensions.md is up to date
+                self.assertTrue(any(line.startswith(f"| `{ext}` |") and f"| {' | '.join(cells)} |" in line for line in text))
 
 
 if __name__ == "__main__":

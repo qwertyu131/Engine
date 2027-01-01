@@ -7,7 +7,9 @@ Inputs (all pinned in tests/assets/assets.lock.json):
   * KhronosGroup/glTF `extensions/README.md` at the "glTF-registry" commit (downloaded from
     raw.githubusercontent.com unless --registry-file is given);
   * the glTF-Sample-Assets checkout from scripts/fetch_assets.py: every .gltf / .glb under Models/
-    is read and its `extensionsUsed` collected, so the "sample assets" column is measured, not guessed.
+    is read and its `extensionsUsed` collected, so the "sample assets" column is measured, not guessed;
+  * docs/caps/feature_states.json: what the capability resolver says for the devices of plan F10 (written by the test
+    unit.renderer.capabilities with ENG_UPDATE_FEATURE_STATES=1 from the caps of `headless --dump-caps`).
 
 Status comes verbatim from the registry: "Ratified" (section "Ratified Khronos Extensions"), the
 in-progress table's status ("Release Candidate", "Review Draft", ...), "Multi-Vendor", "Vendor",
@@ -30,6 +32,9 @@ REPO = Path(__file__).resolve().parents[1]
 LOCK = REPO / "tests" / "assets" / "assets.lock.json"
 SAMPLES = REPO / "tests" / "assets" / "glTF-Sample-Assets" / "Models"
 OUT = REPO / "docs" / "gltf-extensions.md"
+STATES = REPO / "docs" / "caps" / "feature_states.json"
+STATE_COLUMNS = {"WebGPU": "webgpu", "GLES 3.2": "gles32", "WebGL2": "webgl2"}
+MINIMUM = {"gles32": "gles32-minimum"}  # the same backend on a device with the smallest limits of the specification
 USER_AGENT = "engine-gen-extension-list/1.0"
 
 # Spec §7.2 (docs/superpowers/specs/2026-11-27-cross-platform-gltf-renderer-design.md), preliminary list.
@@ -152,6 +157,30 @@ def scan_samples(models_dir: Path) -> tuple[dict[str, set[str]], int, list[str]]
     return used, scanned, bad
 
 
+def load_states() -> dict:
+    return json.loads(STATES.read_text(encoding="utf-8"))
+
+
+def state_cells(states: dict, ext: str) -> list[str]:
+    """The cells of STATE_COLUMNS: "ON", "FALLBACK: <how>", "OFF: <why>", or "-" for an extension that the engine does not
+    implement. ValueError for a FALLBACK or an OFF without its reason."""
+    def text(device: str) -> str:
+        row = states.get(device, {}).get("rows", {}).get(ext)
+        if row is None:
+            return "-"
+        if row["state"] == "ON":
+            return "ON"
+        if not row["detail"].strip():
+            raise ValueError(f"{device}: {ext} is {row['state']} without a reason")
+        return f"{row['state']}: {row['detail']}".replace("|", "\\|")
+    out = []
+    for device in STATE_COLUMNS.values():
+        cell = text(device)
+        least = text(MINIMUM[device]) if device in MINIMUM else cell
+        out.append(cell if least == cell else f"{cell}; with the minimum limits {least}")
+    return out
+
+
 def spec_target(ext: str) -> str:
     if ext in SPEC_KHR_TARGETS or ext in SPEC_EXT_TARGETS:
         return "yes"
@@ -183,7 +212,8 @@ def probe_spec_folders(names: list[str], lock: dict) -> dict[str, str]:
 
 
 def render(registry: dict[str, str], used: dict[str, set[str]], scanned: int, bad: list[str], lock: dict,
-           spec_folders: dict[str, str] | None = None) -> str:
+           spec_folders: dict[str, str] | None = None, states: dict | None = None) -> str:
+    states = states or {}
     probed = spec_folders is not None
     spec_folders = spec_folders or {}
     reg = lock["glTF-registry"]
@@ -207,27 +237,34 @@ def render(registry: dict[str, str], used: dict[str, set[str]], scanned: int, ba
         + (f", {len(bad)} unreadable" if bad else "") + ".",
         "- Status is the registry's own wording. \"Spec §7.2 target\" is the preliminary list in "
         "`docs/superpowers/specs/2026-11-27-cross-platform-gltf-renderer-design.md` §7.2.",
+        "- WebGPU, GLES 3.2, WebGL2 (plan F10): the state that the capability resolver gives for the caps of a real device at the "
+        "default settings (`docs/caps/feature_states.json`; RTX 3070 Ti, the browser is Firefox 162). \"With the minimum "
+        "limits\": a device with the smallest limits that the specification allows. \"-\": not implemented on any backend; an "
+        "asset that uses the extension loads with a warning, one that requires it does not load.",
         "",
         "## Registry extensions",
         "",
-        "| Extension | Prefix | Status | Spec §7.2 target? | Sample assets that exercise it |",
-        "|---|---|---|---|---|",
+        f"| Extension | Prefix | Status | Spec §7.2 target? | {' | '.join(STATE_COLUMNS)} | Sample assets that exercise it |",
+        "|---|---|---|---|" + "---|" * len(STATE_COLUMNS) + "---|",
     ]
     order = {"Ratified": 0, "Release Candidate": 1, "Review Draft": 2, "Initial Draft": 3, "Proposal": 4,
              "Multi-Vendor": 5, "Vendor": 6, "Archived": 7}
     for ext in sorted(registry, key=lambda e: (order.get(registry[e], 4), e)):
         models = sorted(used.get(ext, ()))
         sample = ", ".join(f"`{m}`" for m in models) if models else "none"
-        lines.append(f"| `{ext}` | {ext.split('_', 1)[0]} | {registry[ext]} | {spec_target(ext)} | {sample} |")
+        lines.append(f"| `{ext}` | {ext.split('_', 1)[0]} | {registry[ext]} | {spec_target(ext)} | "
+                     f"{' | '.join(state_cells(states, ext))} | {sample} |")
 
     unlisted = sorted(e for e in used if e not in registry)
     lines += ["", "## Used by sample assets but not listed in the registry README", ""]
     if unlisted:
-        lines += ["| Extension | Sample assets | Spec folder at the registry commit |", "|---|---|---|"]
+        lines += [f"| Extension | {' | '.join(STATE_COLUMNS)} | Sample assets | Spec folder at the registry commit |",
+                  "|---|" + "---|" * len(STATE_COLUMNS) + "---|---|"]
         for ext in unlisted:
             rel = spec_folders.get(ext)
             folder = f"[{rel}]({tree_url}{rel})" if rel else "none found"
-            lines.append(f"| `{ext}` | " + ", ".join(f"`{m}`" for m in sorted(used[ext])) + f" | {folder} |")
+            models = ", ".join(f"`{m}`" for m in sorted(used[ext]))
+            lines.append(f"| `{ext}` | {' | '.join(state_cells(states, ext))} | {models} | {folder} |")
     else:
         lines.append("None.")
 
@@ -285,7 +322,7 @@ def main(argv: list[str] | None = None) -> int:
     unlisted = sorted({e for e in used if e not in registry} |
                       {e for e in SPEC_KHR_TARGETS + SPEC_EXT_TARGETS if e not in registry})
     folders = None if args.no_probe else probe_spec_folders(unlisted, lock)
-    Path(args.out).write_text(render(registry, used, scanned, bad, lock, folders),encoding="utf-8", newline="\n")
+    Path(args.out).write_text(render(registry, used, scanned, bad, lock, folders, load_states()), encoding="utf-8", newline="\n")
     print(f"gen_extension_list: {len(registry)} registry extensions, {scanned} sample files -> {args.out}")
     return 0
 

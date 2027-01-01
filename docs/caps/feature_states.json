@@ -1,0 +1,806 @@
+{
+  "webgpu": {
+    "caps": "firefox-webgpu-caps.json",
+    "rows": {
+      "core PBR": {
+        "state": "ON",
+        "detail": "metallic-roughness, normal, occlusion, emissive"
+      },
+      "alpha mask / blend": {
+        "state": "ON",
+        "detail": "MASK alpha test, BLEND sorted back to front"
+      },
+      "skinning": {
+        "state": "ON",
+        "detail": "storage buffer"
+      },
+      "morph targets": {
+        "state": "ON",
+        "detail": "storage buffer"
+      },
+      "KHR_animation_pointer": {
+        "state": "ON",
+        "detail": "node, material, light, camera properties"
+      },
+      "KHR_lights_punctual": {
+        "state": "ON",
+        "detail": "clustered, <= 64 lights per cluster (r.Lighting.MaxLights)"
+      },
+      "clustered lighting": {
+        "state": "ON",
+        "detail": "16 x 9 x 24 clusters, <= 1024 lights"
+      },
+      "punctual specular": {
+        "state": "ON",
+        "detail": "GGX specular lobe"
+      },
+      "IBL": {
+        "state": "ON",
+        "detail": "GPU prefilter"
+      },
+      "IBL diffuse": {
+        "state": "ON",
+        "detail": "irradiance map"
+      },
+      "EXT_lights_image_based": {
+        "state": "ON",
+        "detail": "the scene's light: specular cube, 9 irradiance coefficients"
+      },
+      "ambient occlusion": {
+        "state": "ON",
+        "detail": "glTF occlusion and SSAO, radius 0.5 (r.AO.Radius)"
+      },
+      "shadows: directional CSM": {
+        "state": "ON",
+        "detail": "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m"
+      },
+      "shadows: spot": {
+        "state": "ON",
+        "detail": "2048 px tile, PCF (3 x 3)"
+      },
+      "shadows: point": {
+        "state": "ON",
+        "detail": "6 x 2048 px cube tiles, PCF (3 x 3)"
+      },
+      "shadow filter": {
+        "state": "ON",
+        "detail": "PCF (3 x 3)"
+      },
+      "KHR_texture_basisu": {
+        "state": "ON",
+        "detail": "BC7"
+      },
+      "KHR_draco_mesh_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "EXT_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_mesh_quantization": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "TAA": {
+        "state": "ON",
+        "detail": "jitter, motion vectors, reactive mask"
+      },
+      "bloom": {
+        "state": "ON",
+        "detail": "r.Bloom.Quality: 3, 5 or 6 levels"
+      },
+      "screen percentage": {
+        "state": "ON",
+        "detail": "Catmull-Rom"
+      },
+      "upscaler": {
+        "state": "OFF",
+        "detail": "from F9"
+      },
+      "texture anisotropy": {
+        "state": "ON",
+        "detail": "8x, LINEAR mag + MIPMAP_LINEAR min"
+      },
+      "KHR_texture_transform": {
+        "state": "ON",
+        "detail": "shader-only UV matrix (base texture slots; extension slots with their extension)"
+      },
+      "KHR_materials_unlit": {
+        "state": "ON",
+        "detail": "shader-only (UNLIT key)"
+      },
+      "KHR_materials_emissive_strength": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_materials_ior": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_node_visibility": {
+        "state": "ON",
+        "detail": "per-frame: hidden subtrees skip draws, shadow casters and lights"
+      },
+      "EXT_mesh_gpu_instancing": {
+        "state": "ON",
+        "detail": "instanced draws (storage buffer)"
+      },
+      "KHR_materials_clearcoat": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_sheen": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_specular": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_iridescence": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_anisotropy": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_retroreflection": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_transmission": {
+        "state": "ON",
+        "detail": "transmission pass: 1024², mips, environment + opaque + blend"
+      },
+      "KHR_materials_volume": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_dispersion": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_diffuse_transmission": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_variants": {
+        "state": "ON",
+        "detail": "material variants (key rebuild per selection)"
+      },
+      "KHR_gaussian_splatting": {
+        "state": "ON",
+        "detail": "GPU sort"
+      },
+      "KHR_interactivity": {
+        "state": "ON",
+        "detail": "behaviour graph"
+      },
+      "KHR_node_hoverability": {
+        "state": "ON",
+        "detail": "hover events of the behaviour graph"
+      },
+      "KHR_node_selectability": {
+        "state": "ON",
+        "detail": "select events of the behaviour graph"
+      },
+      "EXT_texture_webp": {
+        "state": "ON",
+        "detail": "WebP textures"
+      },
+      "KHR_xmp_json_ld": {
+        "state": "ON",
+        "detail": "XMP metadata, no render effect"
+      }
+    }
+  },
+  "gles32": {
+    "caps": "gles-es320-hw.json",
+    "rows": {
+      "core PBR": {
+        "state": "ON",
+        "detail": "metallic-roughness, normal, occlusion, emissive"
+      },
+      "alpha mask / blend": {
+        "state": "ON",
+        "detail": "MASK alpha test, BLEND sorted back to front"
+      },
+      "skinning": {
+        "state": "ON",
+        "detail": "storage buffer"
+      },
+      "morph targets": {
+        "state": "ON",
+        "detail": "storage buffer"
+      },
+      "KHR_animation_pointer": {
+        "state": "ON",
+        "detail": "node, material, light, camera properties"
+      },
+      "KHR_lights_punctual": {
+        "state": "ON",
+        "detail": "clustered, <= 64 lights per cluster (r.Lighting.MaxLights)"
+      },
+      "clustered lighting": {
+        "state": "ON",
+        "detail": "16 x 9 x 24 clusters, <= 1024 lights"
+      },
+      "punctual specular": {
+        "state": "ON",
+        "detail": "GGX specular lobe"
+      },
+      "IBL": {
+        "state": "ON",
+        "detail": "GPU prefilter"
+      },
+      "IBL diffuse": {
+        "state": "ON",
+        "detail": "irradiance map"
+      },
+      "EXT_lights_image_based": {
+        "state": "ON",
+        "detail": "the scene's light: specular cube, 9 irradiance coefficients"
+      },
+      "ambient occlusion": {
+        "state": "ON",
+        "detail": "glTF occlusion and SSAO, radius 0.5 (r.AO.Radius)"
+      },
+      "shadows: directional CSM": {
+        "state": "ON",
+        "detail": "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m"
+      },
+      "shadows: spot": {
+        "state": "ON",
+        "detail": "2048 px tile, PCF (3 x 3)"
+      },
+      "shadows: point": {
+        "state": "ON",
+        "detail": "6 x 2048 px cube tiles, PCF (3 x 3)"
+      },
+      "shadow filter": {
+        "state": "ON",
+        "detail": "PCF (3 x 3)"
+      },
+      "KHR_texture_basisu": {
+        "state": "ON",
+        "detail": "BC7"
+      },
+      "KHR_draco_mesh_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "EXT_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_mesh_quantization": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "TAA": {
+        "state": "ON",
+        "detail": "jitter, motion vectors, reactive mask"
+      },
+      "bloom": {
+        "state": "ON",
+        "detail": "r.Bloom.Quality: 3, 5 or 6 levels"
+      },
+      "screen percentage": {
+        "state": "ON",
+        "detail": "Catmull-Rom"
+      },
+      "upscaler": {
+        "state": "OFF",
+        "detail": "from F9"
+      },
+      "texture anisotropy": {
+        "state": "ON",
+        "detail": "8x, LINEAR mag + MIPMAP_LINEAR min"
+      },
+      "KHR_texture_transform": {
+        "state": "ON",
+        "detail": "shader-only UV matrix (base texture slots; extension slots with their extension)"
+      },
+      "KHR_materials_unlit": {
+        "state": "ON",
+        "detail": "shader-only (UNLIT key)"
+      },
+      "KHR_materials_emissive_strength": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_materials_ior": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_node_visibility": {
+        "state": "ON",
+        "detail": "per-frame: hidden subtrees skip draws, shadow casters and lights"
+      },
+      "EXT_mesh_gpu_instancing": {
+        "state": "ON",
+        "detail": "instanced draws (storage buffer)"
+      },
+      "KHR_materials_clearcoat": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_sheen": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_specular": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_iridescence": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_anisotropy": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_retroreflection": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_transmission": {
+        "state": "ON",
+        "detail": "transmission pass: 1024², mips, environment + opaque + blend"
+      },
+      "KHR_materials_volume": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_dispersion": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_diffuse_transmission": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_variants": {
+        "state": "ON",
+        "detail": "material variants (key rebuild per selection)"
+      },
+      "KHR_gaussian_splatting": {
+        "state": "ON",
+        "detail": "GPU sort"
+      },
+      "KHR_interactivity": {
+        "state": "ON",
+        "detail": "behaviour graph"
+      },
+      "KHR_node_hoverability": {
+        "state": "ON",
+        "detail": "hover events of the behaviour graph"
+      },
+      "KHR_node_selectability": {
+        "state": "ON",
+        "detail": "select events of the behaviour graph"
+      },
+      "EXT_texture_webp": {
+        "state": "ON",
+        "detail": "WebP textures"
+      },
+      "KHR_xmp_json_ld": {
+        "state": "ON",
+        "detail": "XMP metadata, no render effect"
+      }
+    }
+  },
+  "gles32-minimum": {
+    "caps": "gles32-minimum.json",
+    "rows": {
+      "core PBR": {
+        "state": "ON",
+        "detail": "metallic-roughness, normal, occlusion, emissive"
+      },
+      "alpha mask / blend": {
+        "state": "ON",
+        "detail": "MASK alpha test, BLEND sorted back to front"
+      },
+      "skinning": {
+        "state": "FALLBACK",
+        "detail": "CPU skinning: no vertex storage buffers"
+      },
+      "morph targets": {
+        "state": "FALLBACK",
+        "detail": "CPU morph: no vertex storage buffers"
+      },
+      "KHR_animation_pointer": {
+        "state": "ON",
+        "detail": "node, material, light, camera properties"
+      },
+      "KHR_lights_punctual": {
+        "state": "ON",
+        "detail": "clustered, <= 64 lights per cluster (r.Lighting.MaxLights)"
+      },
+      "clustered lighting": {
+        "state": "ON",
+        "detail": "16 x 9 x 24 clusters, <= 1024 lights"
+      },
+      "punctual specular": {
+        "state": "ON",
+        "detail": "GGX specular lobe"
+      },
+      "IBL": {
+        "state": "ON",
+        "detail": "GPU prefilter"
+      },
+      "IBL diffuse": {
+        "state": "ON",
+        "detail": "irradiance map"
+      },
+      "EXT_lights_image_based": {
+        "state": "ON",
+        "detail": "the scene's light: specular cube, 9 irradiance coefficients"
+      },
+      "ambient occlusion": {
+        "state": "ON",
+        "detail": "glTF occlusion and SSAO, radius 0.5 (r.AO.Radius)"
+      },
+      "shadows: directional CSM": {
+        "state": "ON",
+        "detail": "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m"
+      },
+      "shadows: spot": {
+        "state": "ON",
+        "detail": "2048 px tile, PCF (3 x 3)"
+      },
+      "shadows: point": {
+        "state": "ON",
+        "detail": "6 x 2048 px cube tiles, PCF (3 x 3)"
+      },
+      "shadow filter": {
+        "state": "ON",
+        "detail": "PCF (3 x 3)"
+      },
+      "KHR_texture_basisu": {
+        "state": "ON",
+        "detail": "ASTC 4x4"
+      },
+      "KHR_draco_mesh_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "EXT_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_mesh_quantization": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "TAA": {
+        "state": "ON",
+        "detail": "jitter, motion vectors, reactive mask"
+      },
+      "bloom": {
+        "state": "ON",
+        "detail": "r.Bloom.Quality: 3, 5 or 6 levels"
+      },
+      "screen percentage": {
+        "state": "ON",
+        "detail": "Catmull-Rom"
+      },
+      "upscaler": {
+        "state": "OFF",
+        "detail": "from F9"
+      },
+      "texture anisotropy": {
+        "state": "OFF",
+        "detail": "device has no anisotropic filtering"
+      },
+      "KHR_texture_transform": {
+        "state": "ON",
+        "detail": "shader-only UV matrix (base texture slots; extension slots with their extension)"
+      },
+      "KHR_materials_unlit": {
+        "state": "ON",
+        "detail": "shader-only (UNLIT key)"
+      },
+      "KHR_materials_emissive_strength": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_materials_ior": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_node_visibility": {
+        "state": "ON",
+        "detail": "per-frame: hidden subtrees skip draws, shadow casters and lights"
+      },
+      "EXT_mesh_gpu_instancing": {
+        "state": "FALLBACK",
+        "detail": "per-instance draws: no vertex storage buffers"
+      },
+      "KHR_materials_clearcoat": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_sheen": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_specular": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_iridescence": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_anisotropy": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_retroreflection": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_transmission": {
+        "state": "ON",
+        "detail": "transmission pass: 1024², mips, environment + opaque + blend"
+      },
+      "KHR_materials_volume": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_dispersion": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_diffuse_transmission": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_variants": {
+        "state": "ON",
+        "detail": "material variants (key rebuild per selection)"
+      },
+      "KHR_gaussian_splatting": {
+        "state": "FALLBACK",
+        "detail": "CPU sort: 4 storage buffers per compute stage, 7 needed"
+      },
+      "KHR_interactivity": {
+        "state": "ON",
+        "detail": "behaviour graph"
+      },
+      "KHR_node_hoverability": {
+        "state": "ON",
+        "detail": "hover events of the behaviour graph"
+      },
+      "KHR_node_selectability": {
+        "state": "ON",
+        "detail": "select events of the behaviour graph"
+      },
+      "EXT_texture_webp": {
+        "state": "ON",
+        "detail": "WebP textures"
+      },
+      "KHR_xmp_json_ld": {
+        "state": "ON",
+        "detail": "XMP metadata, no render effect"
+      }
+    }
+  },
+  "webgl2": {
+    "caps": "firefox-webgl2-caps.json",
+    "rows": {
+      "core PBR": {
+        "state": "ON",
+        "detail": "metallic-roughness, normal, occlusion, emissive"
+      },
+      "alpha mask / blend": {
+        "state": "ON",
+        "detail": "MASK alpha test, BLEND sorted back to front"
+      },
+      "skinning": {
+        "state": "FALLBACK",
+        "detail": "uniform array (<= 64 joints)"
+      },
+      "morph targets": {
+        "state": "FALLBACK",
+        "detail": "vertex attributes (<= 8 position-only targets)"
+      },
+      "KHR_animation_pointer": {
+        "state": "ON",
+        "detail": "node, material, light, camera properties"
+      },
+      "KHR_lights_punctual": {
+        "state": "ON",
+        "detail": "forward, <= 8 lights per object (r.Lighting.MaxLights)"
+      },
+      "clustered lighting": {
+        "state": "FALLBACK",
+        "detail": "forward, 8 lights: no storage buffers"
+      },
+      "punctual specular": {
+        "state": "ON",
+        "detail": "GGX specular lobe"
+      },
+      "IBL": {
+        "state": "ON",
+        "detail": "GPU prefilter"
+      },
+      "IBL diffuse": {
+        "state": "ON",
+        "detail": "irradiance map"
+      },
+      "EXT_lights_image_based": {
+        "state": "ON",
+        "detail": "the scene's light: specular cube, 9 irradiance coefficients"
+      },
+      "ambient occlusion": {
+        "state": "FALLBACK",
+        "detail": "glTF occlusion only: T0 budget, no depth prepass"
+      },
+      "shadows: directional CSM": {
+        "state": "ON",
+        "detail": "3 cascades, 2048 px tiles, PCF (3 x 3), 100 m"
+      },
+      "shadows: spot": {
+        "state": "ON",
+        "detail": "2048 px tile, PCF (3 x 3)"
+      },
+      "shadows: point": {
+        "state": "ON",
+        "detail": "6 x 2048 px cube tiles, PCF (3 x 3)"
+      },
+      "shadow filter": {
+        "state": "ON",
+        "detail": "PCF (3 x 3)"
+      },
+      "KHR_texture_basisu": {
+        "state": "ON",
+        "detail": "BC7"
+      },
+      "KHR_draco_mesh_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "EXT_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_meshopt_compression": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "KHR_mesh_quantization": {
+        "state": "ON",
+        "detail": "CPU decode"
+      },
+      "TAA": {
+        "state": "FALLBACK",
+        "detail": "FXAA: T0 budget, no motion vector pass"
+      },
+      "bloom": {
+        "state": "ON",
+        "detail": "quality 1: T0 budget"
+      },
+      "screen percentage": {
+        "state": "ON",
+        "detail": "bilinear"
+      },
+      "upscaler": {
+        "state": "OFF",
+        "detail": "from F9"
+      },
+      "texture anisotropy": {
+        "state": "ON",
+        "detail": "8x, LINEAR mag + MIPMAP_LINEAR min"
+      },
+      "KHR_texture_transform": {
+        "state": "ON",
+        "detail": "shader-only UV matrix (base texture slots; extension slots with their extension)"
+      },
+      "KHR_materials_unlit": {
+        "state": "ON",
+        "detail": "shader-only (UNLIT key)"
+      },
+      "KHR_materials_emissive_strength": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_materials_ior": {
+        "state": "ON",
+        "detail": "shader-only (uniform)"
+      },
+      "KHR_node_visibility": {
+        "state": "ON",
+        "detail": "per-frame: hidden subtrees skip draws, shadow casters and lights"
+      },
+      "EXT_mesh_gpu_instancing": {
+        "state": "FALLBACK",
+        "detail": "per-instance draws: no vertex storage buffers"
+      },
+      "KHR_materials_clearcoat": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_sheen": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_specular": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_iridescence": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_anisotropy": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_retroreflection": {
+        "state": "ON",
+        "detail": "shader-only (LAYER group)"
+      },
+      "KHR_materials_transmission": {
+        "state": "FALLBACK",
+        "detail": "single-level screen copy, approximate blur (no mips)"
+      },
+      "KHR_materials_volume": {
+        "state": "FALLBACK",
+        "detail": "with the transmission pass: single-level screen copy, approximate blur (no mips)"
+      },
+      "KHR_materials_dispersion": {
+        "state": "FALLBACK",
+        "detail": "with the transmission pass: single-level screen copy, approximate blur (no mips)"
+      },
+      "KHR_materials_diffuse_transmission": {
+        "state": "ON",
+        "detail": "shader-only (TRANS group)"
+      },
+      "KHR_materials_variants": {
+        "state": "ON",
+        "detail": "material variants (key rebuild per selection)"
+      },
+      "KHR_gaussian_splatting": {
+        "state": "FALLBACK",
+        "detail": "CPU sort"
+      },
+      "KHR_interactivity": {
+        "state": "ON",
+        "detail": "behaviour graph"
+      },
+      "KHR_node_hoverability": {
+        "state": "ON",
+        "detail": "hover events of the behaviour graph"
+      },
+      "KHR_node_selectability": {
+        "state": "ON",
+        "detail": "select events of the behaviour graph"
+      },
+      "EXT_texture_webp": {
+        "state": "ON",
+        "detail": "WebP textures"
+      },
+      "KHR_xmp_json_ld": {
+        "state": "ON",
+        "detail": "XMP metadata, no render effect"
+      }
+    }
+  }
+}

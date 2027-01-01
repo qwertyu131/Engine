@@ -12,6 +12,7 @@
 //   cvar rows           r.Shadow.Enable = 0, reference mode, r.IBL.DiffuseMode = SH, the F4 deformation texts (100-joint
 //                       plan, 24-joint plan, r.Deform.ForceCpu), a later-phase extension (KHR_materials_transmission);
 //   device table        usage null: every row used = false, no dynamic rows;
+//   feature states      the rows of the WebGPU, GLES 3.2 and WebGL2 devices of plan F10 = docs/caps/feature_states.json;
 //   property test       5 caps x every value of each switching cvar (one at a time) x 8 usage fixtures: every Fallback /
 //                       Off row has a non-empty detail, every row id is unique, the table rows are always present.
 //
@@ -22,14 +23,17 @@
 #include "renderer/Ibl.h"
 #include "renderer/Permutation.h"
 #include "renderer/RenderSettings.h"
+#include "asset/Extensions.h"
 #include "settings/Scalability.h"
 
 #include <engine/CVar.h>
 #include <engine/rhi/DeviceCaps.h>
 
 #include <doctest/doctest.h>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -37,6 +41,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using eng::FeatureState;
@@ -1214,6 +1219,65 @@ TEST_CASE("plan F10 Task 14: LAYER and TRANS are ON where the slots are packed; 
                   "base PBR: LAYER dropped (10 distinct textures > 8 units)");
         u.materialExtensions.pop_back();
     }
+}
+
+bool updateFeatureStates() {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996) // getenv: no other thread runs
+#endif
+    const char* v = std::getenv("ENG_UPDATE_FEATURE_STATES");
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    return v && std::string_view(v) == "1";
+}
+
+// Plan F10 Task 17 (K-C): the rows of the devices of plan F10, from `headless --dump-caps` and the resolver, as
+// docs/caps/feature_states.json has them. scripts/gen_extension_list.py makes the columns of docs/gltf-extensions.md from that
+// file. ENG_UPDATE_FEATURE_STATES=1 writes it.
+TEST_CASE("plan F10 Task 17: docs/caps/feature_states.json is what the resolver says") {
+    struct Device {
+        const char* id;
+        const char* file;
+        int tier;
+    };
+    const Device devices[] = {{"webgpu", "firefox-webgpu-caps.json", 1},
+                              {"gles32", "gles-es320-hw.json", 1},
+                              {"gles32-minimum", "gles32-minimum.json", 1},
+                              {"webgl2", "firefox-webgl2-caps.json", 0}};
+    nlohmann::ordered_json now;
+    for (const Device& d : devices) {
+        CAPTURE(d.id);
+        const eng::rhi::DeviceCaps c = loadCaps(d.file);
+        CHECK(c.tier == d.tier);
+        nlohmann::ordered_json rows;
+        for (const FeatureStatus& r : resolve(c, nullptr)) {
+            CAPTURE(r.feature);
+            rows[r.feature] = {{"state", eng::renderer::featureStateName(r.state)}, {"detail", r.detail}};
+            if (r.feature.starts_with("KHR_") || r.feature.starts_with("EXT_")) {
+                CHECK((r.state != FeatureState::Off)); // full coverage on T1, and a fallback at the least on T0
+            }
+        }
+        for (const char* e : {"EXT_texture_webp", "KHR_xmp_json_ld"}) { // the loader's work: no row, no GPU
+            const eng::asset::ExtensionInfo info = eng::asset::extensionInfo(e);
+            REQUIRE((info.status == eng::asset::ExtensionInfo::Status::Supported));
+            REQUIRE_FALSE(rows.contains(e));
+            rows[e] = {{"state", "ON"}, {"detail", info.purpose}};
+        }
+        now[d.id] = {{"caps", d.file}, {"rows", rows}};
+    }
+    const std::filesystem::path p =
+        std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(ENG_TEST_CAPS_DIR))) / "feature_states.json";
+    const std::string text = now.dump(2) + "\n";
+    if (updateFeatureStates()) {
+        std::ofstream(p, std::ios::binary) << text;
+    }
+    std::ifstream in(p, std::ios::binary);
+    REQUIRE(in.good());
+    std::string old((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::erase(old, '\r');
+    CHECK(old == text);
 }
 
 TEST_CASE("IBL without filterable 32-bit float uses 16-bit") {
