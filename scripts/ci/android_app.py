@@ -393,6 +393,7 @@ class Phone:
             last = now
 
     def tap_target(self, name):
+        last = None
         for _ in range(5):
             targets = panel_targets(self.log())
             if name not in targets:
@@ -400,8 +401,9 @@ class Phone:
                 raise Failed(f"no {name} in the panel: {', '.join(targets)}")
             x, y, w, h = targets[name]
             way = hidden_by(panel_layout(self.log()), targets, name, self.dpi())
-            if not way:
+            if not way or (way > 0 and y == last and y + h <= panel_layout(self.log())[4]):  # the end of the panel: no bar below it
                 break
+            last = y
             way = max(way, 120 * self.dpi() // 160) if way > 0 else min(way, -120 * self.dpi() // 160)  # a shorter one is a tap
             px, py = targets["section"][0] + targets["section"][2] // 2, targets["section"][1] + targets["section"][3] + 24
             bottom = panel_layout(self.log())[4] - 48 * self.dpi() // 160 - 24
@@ -686,6 +688,13 @@ def check_reopen(phone, o):
 NO = ("Don\u2019t allow", "Don't allow", "Deny")  # the button of the system's question, by the version of Android
 
 
+def requested_permissions(dump):
+    """What the app's manifest asks for, in the text of `dumpsys package`."""
+    rows = dump.partition("requested permissions:")[2].splitlines()[1:]
+    end = next((i for i, row in enumerate(rows) if not re.match(r"\s+[\w.]+(: restricted=\w+)?\s*$", row)), len(rows))
+    return [row.strip().partition(":")[0] for row in rows[:end]]
+
+
 def audio_problems(log, requested, used):
     """What is wrong after the user refused the microphone twice. `requested`: what `dumpsys package` lists as asked for in the manifest;
     `used`: `appops get <package> RECORD_AUDIO`, which has a time as soon as the app has tried to open the microphone."""
@@ -736,8 +745,7 @@ def check_audio(phone, o):
         phone.tap_target("Start the microphone")
         phone.wait("viewer: audio error: microphone: access denied by the system", 3)
     phone.picture("audio-refused")
-    asked = re.findall(r"^\s+(android\.permission\.\w+)", phone.sh(f"dumpsys package {PACKAGE}").partition("requested permissions:")[2]
-                       .partition("install permissions:")[0], re.M)
+    asked = requested_permissions(phone.sh(f"dumpsys package {PACKAGE}"))
     if bad := audio_problems(phone.log(), asked, phone.sh(f"appops get {PACKAGE} RECORD_AUDIO", check=False)):
         raise Failed("; ".join(bad))
     for _ in range(2):  # not in front: no sound, and the device is free for others

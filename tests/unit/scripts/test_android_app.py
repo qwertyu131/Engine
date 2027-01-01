@@ -264,6 +264,14 @@ viewer: microphone refused: microphone: access denied by the system
         self.assertEqual(re.findall(r'<uses-permission android:name="([^"]+)"', text), self.PERMISSION)
         self.assertRegex(text, r'android.hardware.microphone" android:required="false"')
 
+    def test_the_permissions_that_the_system_lists(self):
+        for after in ("    install permissions:\n      android.permission.INTERNET: granted=true\n",
+                      "    User 0: ceDataInode=1 installed=true\n      runtime permissions:\n"
+                      "        android.permission.RECORD_AUDIO: granted=false, flags=[ USER_SET ]\n", ""):
+            dump = "    flags=[ HAS_CODE ]\n    requested permissions:\n      android.permission.RECORD_AUDIO\n" + after
+            self.assertEqual(android_app.requested_permissions(dump), self.PERMISSION)
+        self.assertEqual(android_app.requested_permissions("    flags=[ HAS_CODE ]\n"), [])
+
     def test_the_microphone_stayed_closed(self):
         self.assertEqual(android_app.audio_problems(self.LOG, self.PERMISSION, "No operations.\nDefault mode: allow"), [])
         self.assertEqual(android_app.audio_problems(self.LOG, self.PERMISSION, "RECORD_AUDIO: ignore"), [])
