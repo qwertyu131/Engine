@@ -29,6 +29,7 @@
 #include <engine/AssetHandle.h>
 #include <engine/Camera.h>
 #include <engine/Interactivity.h>
+#include <engine/Progress.h>
 #include <engine/Result.h>
 #include <engine/Scene.h>
 #include <engine/Settings.h>
@@ -96,6 +97,10 @@ struct RendererDesc {
     // Without it the device gets what the mode at this moment needs (Auto: all of them). It starts no upscaler. The other
     // backends do not need it.
     bool prepareUpscalers = false;
+    // Called while instantiate, renderFrame and, in a build without threads, the load itself (in pollAssets) are at work: for
+    // a progress bar, and in a browser for the pause that lets the page react. On the render thread. It must not call this
+    // renderer. Null = not wanted.
+    ProgressCallback onProgress;
 };
 
 // One upscaler on the device of a renderer (Renderer::upscalers).
@@ -170,7 +175,8 @@ public:
     // AssetState::Unknown for an unknown handle. The state changes only in pollAssets, waitForAsset, renderFrame (which polls
     // first) and finish.
     AssetStatus assetStatus(AssetHandle asset) const;
-    // Takes the finished loads over; never blocks. A load that failed shows in assetStatus.
+    // Takes the finished loads over; never blocks. A load that failed shows in assetStatus. In a build without threads (a web
+    // page) it also runs one waiting load, whole.
     void pollAssets();
     // Blocks until the asset is Ready or Failed (then its error). Error{2} for an unknown asset.
     Result<void> waitForAsset(AssetHandle asset);

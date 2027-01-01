@@ -44,6 +44,10 @@ struct WindowDesc {
     // Android: called inside pollEvents / waitEvents just before the system takes the window. Let go of it there
     // (Renderer::setWindow with a null handle): the system waits for the end of the call, not longer.
     std::function<void()> onWindowLost;
+    // The canvas of a web page: a CSS selector, also what nativeHandle() points to. Ignored by the other platforms. The page
+    // decides the size and the title: width, height, title, x and y are not used, setClientSize, minimize and restore do
+    // nothing, and a hidden page counts as minimised.
+    std::string canvas = "#canvas";
 };
 
 inline constexpr uint64_t kMarkedMouse = uint64_t{1} << 32; // Win32 uses the low 32 bits of a mouse message's wParam only

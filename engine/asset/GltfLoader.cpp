@@ -14,6 +14,7 @@
 #include "Internal.h"
 
 #include "core/CVar.h"
+#include "core/Progress.h"
 
 #include <algorithm>
 #include <atomic>
@@ -349,12 +350,17 @@ Result<ModelData> convert(Context& c) {
     }
 
     // Meshes.
+    size_t primitives = 0, primitivesDone = 0;
+    for (const fastgltf::Mesh& mesh : a.meshes) {
+        primitives += mesh.primitives.size();
+    }
     for (size_t i = 0; i < a.meshes.size(); ++i) {
         const fastgltf::Mesh& s = a.meshes[i];
         Mesh o;
         o.name = s.name;
         o.weights.assign(s.weights.begin(), s.weights.end());
         for (size_t p = 0; p < s.primitives.size(); ++p) {
+            reportProgress(LoadProgress::Stage::Geometry, primitivesDone++, primitives);
             if (auto r = checkCancel(c.options); !r) {
                 return std::unexpected(r.error());
             }
@@ -373,6 +379,7 @@ Result<ModelData> convert(Context& c) {
         }
         m.meshes.push_back(std::move(o));
     }
+    reportProgress(LoadProgress::Stage::Geometry, primitives, primitives);
 
     // Cameras.
     for (const fastgltf::Camera& s : a.cameras) {

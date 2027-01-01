@@ -5,6 +5,7 @@
 
 #include "RendererImpl.h"
 
+#include "core/Progress.h"
 #include "settings/AutoDetect.h"
 #if defined(ENG_HAS_PLATFORM_WINDOW)
 #include "ui/ImGuiRenderer.h"
@@ -181,6 +182,7 @@ std::span<const std::string_view> Renderer::builtinScenes() {
 Result<SceneHandle> Renderer::instantiate(AssetHandle handle, int sceneIndex) {
     const auto start = std::chrono::steady_clock::now();
     Impl& m = *impl_;
+    const ProgressScope progress(m.desc.onProgress);
     auto it = m.assets.find(handle.id);
     if (it == m.assets.end()) {
         return std::unexpected(Error{2, std::format("instantiate: unknown asset {}", handle.id)});
@@ -659,6 +661,7 @@ Result<void> Renderer::renderFrame() {
     if (m.finished) {
         return std::unexpected(Error{2, "renderFrame after finish()"});
     }
+    const ProgressScope progress(m.desc.onProgress);
     m.pollAssets(); // plan F7 Task 7
     m.stats = {};
     const auto frameStart = std::chrono::steady_clock::now(); // plan F5 Task 5: FrameStats::cpuRecordMs

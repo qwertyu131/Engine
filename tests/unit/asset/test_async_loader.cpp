@@ -6,6 +6,7 @@
 #include "asset/AsyncLoader.h"
 #include "core/JobSystem.h"
 #include "core/Log.h"
+#include "core/Progress.h"
 
 #include <doctest/doctest.h>
 
@@ -121,6 +122,39 @@ TEST_CASE("inline jobs: wait() runs the load, pump() feeds poll()") {
     CHECK(done[1].ticket == third);
     CHECK(done[0].result.has_value());
     CHECK(done[1].result.has_value());
+}
+
+// Plan F10 Task 16: only the thread that has a receiver reports.
+TEST_CASE("progress: a load in inline mode reports its images and primitives, a worker nothing") {
+    using eng::LoadProgress;
+    std::vector<LoadProgress> seen;
+    const eng::ProgressCallback receive = [&](const LoadProgress& p) { seen.push_back(p); };
+    const std::filesystem::path box = sampleFile("BoxTextured", "glTF");
+    {
+        const eng::ProgressScope scope(receive);
+        JobSystem jobs(JobSystem::kInline);
+        AsyncLoader loader(jobs);
+        REQUIRE(loader.wait(loader.start(box, {})).has_value());
+        const std::vector<LoadProgress> want{{LoadProgress::Stage::Images, 0, 1}, {LoadProgress::Stage::Images, 1, 1},
+                                             {LoadProgress::Stage::Geometry, 0, 1}, {LoadProgress::Stage::Geometry, 1, 1}};
+        REQUIRE(seen.size() == want.size());
+        for (size_t i = 0; i < want.size(); ++i) {
+            CHECK(seen[i].stage == want[i].stage);
+            CHECK(seen[i].done == want[i].done);
+            CHECK(seen[i].total == want[i].total);
+        }
+        seen.clear();
+        if (eng::jobs::kThreads) {
+            JobSystem workers(1);
+            AsyncLoader other(workers);
+            REQUIRE(other.wait(other.start(box, {})).has_value());
+        }
+        const eng::ProgressScope none(nullptr); // an inner scope wins until it ends
+        eng::reportProgress(LoadProgress::Stage::Images, 0, 1);
+        CHECK(seen.empty());
+    }
+    eng::reportProgress(LoadProgress::Stage::Images, 0, 1);
+    CHECK(seen.empty());
 }
 
 TEST_CASE("8 parallel loads all finish; poll returns each once, in start order" * doctest::skip(!eng::jobs::kThreads)) {

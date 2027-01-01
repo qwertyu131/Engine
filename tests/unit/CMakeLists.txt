@@ -1675,6 +1675,11 @@ if(EMSCRIPTEN)
         set(_rhi gles-es300)
         set(_pack glsl-es300)
     endif()
+    # Plan F10 Task 16: the browser viewer as a user has it. It has no skip: without Firefox or a device it fails.
+    add_test(NAME web.viewer COMMAND "${NODE_JS_EXECUTABLE}" --test "${PROJECT_SOURCE_DIR}/tests/web/test_files.mjs"
+        "${PROJECT_SOURCE_DIR}/tests/web/test_viewer.mjs")
+    set_tests_properties(web.viewer PROPERTIES LABELS browser TIMEOUT 1200 ENVIRONMENT "ENG_WEB_SITE=${CMAKE_BINARY_DIR}/site"
+        FAIL_REGULAR_EXPRESSION "tests 0[\r\n];skipped [1-9]")
     eng_add_web_test(NAME web.program TARGET web_test_program BACKEND ${_web} ARGS exit 0)
     set(_models "${PROJECT_SOURCE_DIR}/tests/assets/glTF-Sample-Assets/Models")
     eng_web_program(rhi_unit_tests)

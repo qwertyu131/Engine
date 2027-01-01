@@ -6,6 +6,7 @@
 #include "Splats.h"
 #include "StageTimer.h"
 #include "asset/Geometry.h"
+#include "core/Progress.h"
 #include "scene/Animation.h"
 
 #include <algorithm>
@@ -481,6 +482,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             return it->second;
         }
         const StageTimer timer(textureMs);
+        reportProgress(LoadProgress::Stage::Textures, textures.size(), model.images.size());
         const asset::Image& img = model.images[image];
         auto data = prepareTexture(img, caps, srgb, imageMips[image]);
         if (!data) {
@@ -713,6 +715,7 @@ Result<void> GpuModel::init(const asset::ModelData& model, std::vector<asset::Di
             return r;
         }
     }
+    reportProgress(LoadProgress::Stage::Textures, model.images.size(), model.images.size());
     if (auto r = makeMaterial(asset::Material{}, -1, defaultMaterial_); !r) { // glTF default material
         return r;
     }

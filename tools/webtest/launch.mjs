@@ -71,14 +71,15 @@ const OFFSCREEN = { left: -20000, top: -20000, width: 800, height: 800 };
 
 // { browser, mode, version, pid, window }. pid: the process that was started (the Firefox launcher; its child is the
 // browser). window: null when headless, else the bounds that Firefox reports after the move.
-export async function launchFirefox({ mode, exe }) {
+// prefs: more preferences for this start, as the ones of a touch screen (tests/web/viewer_page.mjs).
+export async function launchFirefox({ mode, exe, prefs = {} }) {
   checkMode(mode);
   const puppeteer = await loadPuppeteer();
   const headless = mode !== 'headed-offscreen';
   const browser = await puppeteer.launch({
     browser: 'firefox', executablePath: firefoxPath(exe), headless,
     args: headless ? [] : ['-width', String(OFFSCREEN.width), '-height', String(OFFSCREEN.height)],
-    extraPrefsFirefox: prefsOf(mode),
+    extraPrefsFirefox: { ...prefsOf(mode), ...prefs },
     timeout: 90000, // a start on a busy machine needs more than the default of 30 s
     env: { ...process.env, MOZ_CRASHREPORTER_DISABLE: '1' }, // a crash is a test result, not a report of the user
   });
